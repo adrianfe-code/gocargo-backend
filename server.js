@@ -52,6 +52,7 @@ const SG_TOKEN_ADMIN  = process.env.SENDGROUND_TOKEN_ADMIN || '';
 const SG_APP_ADMIN    = '25';
 const DL_API_KEY      = process.env.DLOCAL_API_KEY    || '';
 const DL_SECRET_KEY   = process.env.DLOCAL_SECRET_KEY || '';
+const DL_AUTHORIZATION = `Bearer ${DL_API_KEY}:${DL_SECRET_KEY}`;
 const FRONTEND_URL    = process.env.FRONTEND_URL || 'https://pedidos.gocargo.com.uy';
 const BACKEND_URL     = (process.env.BACKEND_URL || '').replace(/\/$/, '');
 const GOOGLE_MAPS_KEY = process.env.GOOGLE_MAPS_KEY || '';
@@ -216,12 +217,10 @@ app.post('/api/payment', rateLimit(10, 60_000), async (req, res) => {
   };
 
   console.log('dLocal Go payload:', JSON.stringify(payload));
-  const credentials = Buffer.from(`${DL_API_KEY}:${DL_SECRET_KEY}`).toString('base64');
-
   try {
     const dlRes = await fetch('https://api.dlocalgo.com/v1/payments', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Basic ${credentials}` },
+      headers: { 'Content-Type': 'application/json', 'Authorization': DL_AUTHORIZATION },
       body: JSON.stringify(payload),
     });
     const text = await dlRes.text();
@@ -248,13 +247,15 @@ app.post('/api/webhook/dlocal', async (req, res) => {
   if (!paymentId) { console.log('Webhook sin payment_id, ignorado'); return; }
 
   console.log(`Consultando dLocal por payment_id=${paymentId}...`);
-  const credentials = Buffer.from(`${DL_API_KEY}:${DL_SECRET_KEY}`).toString('base64');
-
   let order_id, status;
   try {
     const dlRes = await fetch(`https://api.dlocalgo.com/v1/payments/${paymentId}`, {
-      headers: { 'Authorization': `Basic ${credentials}` }
+      headers: { 'Authorization': DL_AUTHORIZATION }
     });
+    if (!dlRes.ok) {
+      console.error('No se pudo consultar el pago en dLocal Go. HTTP', dlRes.status);
+      return;
+    }
     const dlData = await dlRes.json();
     console.log('dLocal payment data:', JSON.stringify(dlData));
     order_id = dlData.order_id;

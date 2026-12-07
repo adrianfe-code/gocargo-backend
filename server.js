@@ -115,6 +115,47 @@ function removePending(id) { delete pendingOrders[id]; savePending(pendingOrders
 // ─── HEALTH ───────────────────────────────
 app.get('/health', (_, res) => res.json({ ok: true }));
 
+// Comprobar la autenticación usando un pago fijo, sin crear pagos ni exponer sus datos.
+const monitorPaymentId = process.env.DLOCAL_MONITOR_PAYMENT_ID || '';
+let lastDlocalCheck = null;
+let currentDlocalCheck = null;
+
+async function checkDlocalConnection() {
+  if (!DL_API_KEY || !DL_SECRET_KEY || !monitorPaymentId) return false;
+  try {
+    const response = await fetch(
+      'https://api.dlocalgo.com/v1/payments/' + encodeURIComponent(monitorPaymentId),
+      {
+        headers: { Authorization: DL_AUTHORIZATION, Accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!response.ok) {
+      await response.body?.cancel();
+      return false;
+    }
+    const payment = await response.json();
+    return String(payment?.id) === monitorPaymentId;
+  } catch {
+    return false;
+  }
+}
+
+app.get('/health/dlocal', async (_, res) => {
+  if (!lastDlocalCheck || Date.now() >= lastDlocalCheck.expiresAt) {
+    if (!currentDlocalCheck) {
+      currentDlocalCheck = checkDlocalConnection().then(ok => {
+        lastDlocalCheck = { ok, expiresAt: Date.now() + (ok ? 300000 : 30000) };
+      }).finally(() => { currentDlocalCheck = null; });
+    }
+    await currentDlocalCheck;
+  }
+  res.set('Cache-Control', 'no-store');
+  res.status(lastDlocalCheck.ok ? 200 : 503).json({ ok: lastDlocalCheck.ok });
+});
+
+
 // ─── RASTREO ─────────────────────────────
 app.get('/api/track/:code', rateLimit(30, 60_000), async (req, res) => {
   const code = req.params.code;
